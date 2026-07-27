@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:nano/src/rust/api/bridge.dart';
+import 'package:provider/provider.dart';
+import 'package:nano/src/providers/midi_provider.dart';
 
 class MidiSignalScreen extends StatefulWidget {
   final String portName;
@@ -55,7 +56,7 @@ class _MidiSignalScreenState extends State<MidiSignalScreen> {
   @override
   void dispose() {
     _subscription?.cancel();
-    disconnectMidi();
+    context.read<MidiProvider>().disconnect();
     super.dispose();
   }
 

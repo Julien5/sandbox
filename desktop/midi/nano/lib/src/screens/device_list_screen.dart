@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:nano/src/rust/api/bridge.dart';
+import 'package:provider/provider.dart';
+import 'package:nano/src/providers/midi_provider.dart';
 import 'midi_signal_screen.dart';
 
 class DeviceListScreen extends StatefulWidget {
@@ -10,40 +11,21 @@ class DeviceListScreen extends StatefulWidget {
 }
 
 class _DeviceListScreenState extends State<DeviceListScreen> {
-  List<String> _ports = [];
-  bool _loading = true;
-  String? _error;
-
   @override
   void initState() {
     super.initState();
-    _loadPorts();
-  }
-
-  Future<void> _loadPorts() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final ports = listMidiPorts();
-      setState(() {
-        _ports = ports;
-        _loading = false;
-      });
-    } catch (e) {
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
+    final provider = context.read<MidiProvider>();
+    if (provider.initialized) {
+      provider.loadPorts();
     }
   }
 
   Future<void> _connect(int index) async {
+    final provider = context.read<MidiProvider>();
     try {
-      final portName = await connectMidi(portIndex: index);
+      final portName = await provider.connect(index);
       if (!mounted) return;
-      final stream = startMidiEventStream();
+      final stream = provider.startEventStream();
       Navigator.push(
         context,
         MaterialPageRoute(
@@ -63,26 +45,34 @@ class _DeviceListScreenState extends State<DeviceListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final provider = context.watch<MidiProvider>();
+
+    if (!provider.initialized) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('MIDI Devices')),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    final ports = provider.ports;
+    final error = provider.error;
+
     return Scaffold(
       appBar: AppBar(title: const Text('MIDI Devices')),
-      body: _buildBody(),
+      body: _buildBody(ports, error),
     );
   }
 
-  Widget _buildBody() {
-    if (_loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
-    if (_error != null) {
+  Widget _buildBody(List<String> ports, String? error) {
+    if (error != null) {
       return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text('Error: $_error'),
+            Text('Error: $error'),
             const SizedBox(height: 16),
             ElevatedButton(
-              onPressed: _loadPorts,
+              onPressed: () => context.read<MidiProvider>().loadPorts(),
               child: const Text('Retry'),
             ),
           ],
@@ -90,15 +80,15 @@ class _DeviceListScreenState extends State<DeviceListScreen> {
       );
     }
 
-    if (_ports.isEmpty) {
+    if (ports.isEmpty) {
       return const Center(child: Text('No MIDI devices found'));
     }
 
     return ListView.builder(
-      itemCount: _ports.length,
+      itemCount: ports.length,
       itemBuilder: (context, index) {
         return ListTile(
-          title: Text(_ports[index]),
+          title: Text(ports[index]),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => _connect(index),
         );

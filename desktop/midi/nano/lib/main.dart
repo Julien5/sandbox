@@ -1,10 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:nano/src/providers/midi_provider.dart';
 import 'package:nano/src/rust/frb_generated.dart';
 import 'package:nano/src/screens/device_list_screen.dart';
 
 Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
   await RustLib.init();
-  runApp(const NanoApp());
+  runApp(
+    ChangeNotifierProvider(
+      create: (_) => MidiProvider()..init(),
+      child: const NanoApp(),
+    ),
+  );
 }
 
 class NanoApp extends StatelessWidget {

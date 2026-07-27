@@ -97,8 +97,6 @@ impl Midi {
     }
 }
 
-static MIDI: Midi = Midi::new();
-
 pub fn format_midi_event(bytes: &[u8]) -> Option<String> {
     if bytes.len() < 3 {
         return None;
@@ -131,24 +129,13 @@ pub fn list_midi_ports() -> Vec<String> {
     if simulation::enabled() {
         return vec!["Simulated MIDI Device".to_string()];
     }
-    let Ok(midi_in) = MidiInput::new("nano-list") else {
+    if let Ok(midi_in) = MidiInput::new("nano-list") {
+        return midi_in
+            .ports()
+            .iter()
+            .filter_map(|p| midi_in.port_name(p).ok())
+            .collect();
+    } else {
         return vec![];
     };
-    midi_in
-        .ports()
-        .iter()
-        .filter_map(|p| midi_in.port_name(p).ok())
-        .collect()
-}
-
-pub fn connect_midi(port_index: u32) -> Result<String, String> {
-    MIDI.connect(port_index)
-}
-
-pub fn start_midi_event_stream(sender: EventSender) {
-    MIDI.start_event_stream(sender)
-}
-
-pub fn disconnect_midi() {
-    MIDI.disconnect()
 }
