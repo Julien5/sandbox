@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 set -euo pipefail
-# set -x
+set -x
 
 function init() {
 	SCRIPTDIR=$(realpath $(dirname $0))
@@ -112,10 +112,18 @@ function build-flutter() {
 	esac
 }
 
+function pixel() {
+	if [ -f /tmp/PIXEL ]; then
+		cat /tmp/PIXEL
+		return;
+	fi
+	echo 192.168.1.101:38449
+}
+
 function run() {
 	case "$TARGET" in
 		android-arm64)
-			flutter run -d 25131JEGR02219 --${MODE}
+			flutter run -d $(pixel) --${MODE}
 			;;
 		android-x64)
 			# Note: -gpu host necessary on debian to prevent emulator crash
