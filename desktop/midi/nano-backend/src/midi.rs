@@ -1,8 +1,6 @@
 use midir::{MidiInput, MidiInputConnection};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::Duration;
 
 use crate::simulation;
 
@@ -10,23 +8,98 @@ const NOTE_NAMES: &[&str] = &[
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
 
-const SCALE_NOTES: &[u8] = &[
-    48, 50, 52, 53, 55, 57, 59, 60, 62, 64, 65, 67, 69, 71, 72, 71, 69, 67, 65, 64, 62, 60, 59, 57,
-    55, 53, 52, 50, 48,
-];
-
 pub type EventSender = Arc<dyn Fn(String) + Send + Sync>;
 
-struct ConnectState {
-    midi_in: Option<MidiInput>,
-    port_index: u32,
+pub struct Midi {
+    port_index: AtomicU32,
+    connection: Mutex<Option<MidiInputConnection<()>>>,
 }
 
-static CONNECT_STATE: Mutex<Option<ConnectState>> = Mutex::new(None);
-static CONNECTION: Mutex<Option<MidiInputConnection<()>>> = Mutex::new(None);
-static SIM_STOP: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
+impl Midi {
+    pub const fn new() -> Self {
+        Self {
+            port_index: AtomicU32::new(u32::MAX),
+            connection: Mutex::new(None),
+        }
+    }
 
-fn format_midi_event(bytes: &[u8]) -> Option<String> {
+    pub fn connect(&self, port_index: u32) -> Result<String, String> {
+        let ports = list_midi_ports();
+        let port_name = ports
+            .get(port_index as usize)
+            .ok_or_else(|| "Invalid port index".to_string())?
+            .clone();
+
+        if !simulation::enabled() {
+            let midi_in = MidiInput::new("nano").map_err(|e| e.to_string())?;
+            let _ports = midi_in.ports();
+            let _in_port = _ports
+                .get(port_index as usize)
+                .ok_or_else(|| "Port no longer available".to_string())?;
+        }
+
+        self.port_index.store(port_index, Ordering::Relaxed);
+        Ok(port_name)
+    }
+
+    pub fn start_event_stream(&self, sender: EventSender) {
+        if simulation::enabled() {
+            simulation::start_stream(sender);
+            return;
+        }
+        self.start_real_stream(sender);
+    }
+
+    fn start_real_stream(&self, sender: EventSender) {
+        let port_index = self.port_index.load(Ordering::Relaxed);
+        if port_index == u32::MAX {
+            sender("ERROR: Not connected".to_string());
+            return;
+        }
+
+        let Ok(midi_in) = MidiInput::new("nano") else {
+            sender("ERROR: Failed to create MIDI input".to_string());
+            return;
+        };
+
+        let ports = midi_in.ports();
+        let in_port = match ports.into_iter().nth(port_index as usize) {
+            Some(p) => p,
+            None => {
+                sender("ERROR: Port no longer available".to_string());
+                return;
+            }
+        };
+
+        let callback_sender = sender.clone();
+        let callback = move |_timestamp: u64, bytes: &[u8], _data: &mut ()| {
+            if let Some(msg) = format_midi_event(bytes) {
+                callback_sender(msg);
+            }
+        };
+
+        match midi_in.connect(&in_port, "nano", callback, ()) {
+            Ok(conn) => {
+                *self.connection.lock().unwrap() = Some(conn);
+                sender("CONNECTED".to_string());
+            }
+            Err(e) => {
+                sender(format!("ERROR: {e}"));
+            }
+        }
+    }
+
+    pub fn disconnect(&self) {
+        if simulation::enabled() {
+            simulation::disconnect_midi();
+        }
+        *self.connection.lock().unwrap() = None;
+    }
+}
+
+static MIDI: Midi = Midi::new();
+
+pub fn format_midi_event(bytes: &[u8]) -> Option<String> {
     if bytes.len() < 3 {
         return None;
     }
@@ -69,123 +142,13 @@ pub fn list_midi_ports() -> Vec<String> {
 }
 
 pub fn connect_midi(port_index: u32) -> Result<String, String> {
-    let ports = list_midi_ports();
-    let port_name = ports
-        .get(port_index as usize)
-        .ok_or_else(|| "Invalid port index".to_string())?
-        .clone();
-
-    if !simulation::enabled() {
-        let midi_in = MidiInput::new("nano").map_err(|e| e.to_string())?;
-        let _ports = midi_in.ports();
-        let _in_port = _ports
-            .get(port_index as usize)
-            .ok_or_else(|| "Port no longer available".to_string())?;
-
-        *CONNECT_STATE.lock().unwrap() = Some(ConnectState {
-            midi_in: Some(midi_in),
-            port_index,
-        });
-    }
-
-    Ok(port_name)
+    MIDI.connect(port_index)
 }
 
 pub fn start_midi_event_stream(sender: EventSender) {
-    if simulation::enabled() {
-        start_simulated_stream(sender);
-        return;
-    }
-    start_real_stream(sender);
-}
-
-fn start_real_stream(sender: EventSender) {
-    let connect_state = CONNECT_STATE.lock().unwrap().take();
-    let mut connect_state = match connect_state {
-        Some(s) => s,
-        None => {
-            sender("ERROR: Not connected".to_string());
-            return;
-        }
-    };
-
-    let midi_in = match connect_state.midi_in.take() {
-        Some(m) => m,
-        None => {
-            sender("ERROR: Already connecting".to_string());
-            return;
-        }
-    };
-
-    let ports = midi_in.ports();
-    let in_port = match ports.into_iter().nth(connect_state.port_index as usize) {
-        Some(p) => p,
-        None => {
-            sender("ERROR: Port no longer available".to_string());
-            return;
-        }
-    };
-
-    let callback_sender = sender.clone();
-    let callback = move |_timestamp: u64, bytes: &[u8], _data: &mut ()| {
-        if let Some(msg) = format_midi_event(bytes) {
-            callback_sender(msg);
-        }
-    };
-
-    match midi_in.connect(&in_port, "nano", callback, ()) {
-        Ok(conn) => {
-            *CONNECTION.lock().unwrap() = Some(conn);
-            sender("CONNECTED".to_string());
-        }
-        Err(e) => {
-            sender(format!("ERROR: {e}"));
-        }
-    }
-}
-
-fn start_simulated_stream(sender: EventSender) {
-    let stop = Arc::new(AtomicBool::new(false));
-    *SIM_STOP.lock().unwrap() = Some(stop.clone());
-
-    let loops = if simulation::infinite() {
-        u32::MAX
-    } else {
-        simulation::loop_count()
-    };
-
-    thread::Builder::new()
-        .name("nano-midi-sim".into())
-        .spawn(move || {
-            sender("CONNECTED".to_string());
-
-            for _ in 0..loops {
-                if stop.load(Ordering::Relaxed) {
-                    return;
-                }
-                for &note in SCALE_NOTES {
-                    if stop.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    let msg_on = format_midi_event(&[0x90, note, 0x40]).unwrap_or_default();
-                    sender(msg_on);
-                    thread::sleep(Duration::from_millis(150));
-
-                    if stop.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    let msg_off = format_midi_event(&[0x80, note, 0x00]).unwrap_or_default();
-                    sender(msg_off);
-                    thread::sleep(Duration::from_millis(30));
-                }
-            }
-        })
-        .ok();
+    MIDI.start_event_stream(sender)
 }
 
 pub fn disconnect_midi() {
-    if let Some(stop) = SIM_STOP.lock().unwrap().take() {
-        stop.store(true, Ordering::Relaxed);
-    }
-    *CONNECTION.lock().unwrap() = None;
+    MIDI.disconnect()
 }
