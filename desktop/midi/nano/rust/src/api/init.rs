@@ -26,7 +26,7 @@ pub extern "system" fn JNI_OnLoad(
 ) -> i32 {
     log::info!("nano: JNI_OnLoad called, initializing ndk_context");
     unsafe {
-        ndk_context::initialize_android_context(vm, std::ptr::null_mut());
+        nano_backend::init_android_context(vm);
     }
     0x00010006 // JNI_VERSION_1_6
 }
