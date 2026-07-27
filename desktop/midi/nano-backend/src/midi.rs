@@ -26,25 +26,6 @@ static CONNECT_STATE: Mutex<Option<ConnectState>> = Mutex::new(None);
 static CONNECTION: Mutex<Option<MidiInputConnection<()>>> = Mutex::new(None);
 static SIM_STOP: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 
-#[cfg(target_os = "android")]
-fn android_system_property(name: &str) -> Option<String> {
-    use std::ffi::CStr;
-    let c_name = std::ffi::CString::new(name).ok()?;
-    let mut buf = [0u8; 256];
-    let len = unsafe {
-        libc::__system_property_get(
-            c_name.as_ptr() as *const libc::c_char,
-            buf.as_mut_ptr() as *mut libc::c_char,
-        )
-    };
-    if len > 0 {
-        let val = unsafe { CStr::from_ptr(buf.as_ptr() as *const libc::c_char) };
-        val.to_str().ok().map(|s| s.to_string())
-    } else {
-        None
-    }
-}
-
 fn format_midi_event(bytes: &[u8]) -> Option<String> {
     if bytes.len() < 3 {
         return None;

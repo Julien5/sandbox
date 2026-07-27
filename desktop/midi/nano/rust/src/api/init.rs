@@ -8,7 +8,7 @@ pub fn init_app() {
 
 #[cfg(target_os = "android")]
 fn ensure_android_context() {
-    nano_backend::init::android::ensure_android_context();
+    nano_backend::init::android::ensure_context();
 }
 
 /// JNI_OnLoad is called by the ART runtime when System.loadLibrary() loads our .so.
@@ -21,6 +21,6 @@ pub extern "system" fn JNI_OnLoad(
     _reserved: *mut std::ffi::c_void,
 ) -> i32 {
     log::info!("nano: JNI_OnLoad called, initializing ndk_context");
-    nano_backend::init::android::init_android_context(vm);
+    nano_backend::init::android::init_context(vm);
     0x00010006 // JNI_VERSION_1_6
 }

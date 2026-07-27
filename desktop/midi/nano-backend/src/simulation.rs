@@ -2,7 +2,8 @@ pub fn setting() -> Option<String> {
     let val = std::env::var("SIMULATION").ok().or_else(|| {
         #[cfg(target_os = "android")]
         {
-            android_system_property("debug.nano.sim")
+            use crate::init::android;
+            android::system_property("debug.nano.sim")
         }
         #[cfg(not(target_os = "android"))]
         {

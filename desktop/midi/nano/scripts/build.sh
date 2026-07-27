@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 set -euo pipefail
-set -x
+# set -x
 
 function init() {
 	SCRIPTDIR=$(realpath $(dirname $0))
