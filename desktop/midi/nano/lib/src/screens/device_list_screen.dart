@@ -15,7 +15,7 @@ class _DeviceListScreenState extends State<DeviceListScreen> {
   void initState() {
     super.initState();
     final provider = context.read<MidiProvider>();
-    if (provider.initialized) {
+    if (provider.hasBridge) {
       provider.loadPorts();
     }
   }
@@ -29,17 +29,15 @@ class _DeviceListScreenState extends State<DeviceListScreen> {
       Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (_) => MidiSignalScreen(
-            portName: portName,
-            eventStream: stream,
-          ),
+          builder: (_) =>
+              MidiSignalScreen(portName: portName, eventStream: stream),
         ),
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Connection failed: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Connection failed: $e')));
     }
   }
 
@@ -47,7 +45,7 @@ class _DeviceListScreenState extends State<DeviceListScreen> {
   Widget build(BuildContext context) {
     final provider = context.watch<MidiProvider>();
 
-    if (!provider.initialized) {
+    if (!provider.hasBridge) {
       return Scaffold(
         appBar: AppBar(title: const Text('MIDI Devices')),
         body: const Center(child: CircularProgressIndicator()),

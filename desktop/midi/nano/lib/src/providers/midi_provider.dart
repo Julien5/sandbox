@@ -5,16 +5,13 @@ class MidiProvider extends ChangeNotifier {
   Bridge? _bridge;
   List<String> _ports = [];
   String? _error;
-  bool _initialized = false;
 
-  bool get initialized => _initialized;
   bool get hasBridge => _bridge != null;
   List<String> get ports => _ports;
   String? get error => _error;
 
   Future<void> init() async {
     _bridge = await Bridge.newInstance();
-    _initialized = true;
     notifyListeners();
     loadPorts();
   }
