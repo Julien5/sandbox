@@ -4,6 +4,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use crate::simulation;
+
 const NOTE_NAMES: &[&str] = &[
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
@@ -24,27 +26,6 @@ static CONNECT_STATE: Mutex<Option<ConnectState>> = Mutex::new(None);
 static CONNECTION: Mutex<Option<MidiInputConnection<()>>> = Mutex::new(None);
 static SIM_STOP: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 
-fn simulation_setting() -> Option<String> {
-    let val = std::env::var("SIMULATION").ok().or_else(|| {
-        #[cfg(target_os = "android")]
-        {
-            android_system_property("debug.nano.sim")
-        }
-        #[cfg(not(target_os = "android"))]
-        {
-            None
-        }
-    })?;
-    if val.is_empty() {
-        return None;
-    }
-    if val == "infinity" || val.parse::<u32>().is_ok() {
-        Some(val)
-    } else {
-        None
-    }
-}
-
 #[cfg(target_os = "android")]
 fn android_system_property(name: &str) -> Option<String> {
     use std::ffi::CStr;
@@ -62,20 +43,6 @@ fn android_system_property(name: &str) -> Option<String> {
     } else {
         None
     }
-}
-
-fn simulation_enabled() -> bool {
-    simulation_setting().is_some()
-}
-
-fn simulation_infinite() -> bool {
-    matches!(simulation_setting().as_deref(), Some("infinity"))
-}
-
-fn simulation_loop_count() -> u32 {
-    simulation_setting()
-        .and_then(|s| s.parse::<u32>().ok())
-        .unwrap_or(0)
 }
 
 fn format_midi_event(bytes: &[u8]) -> Option<String> {
@@ -107,7 +74,7 @@ fn format_midi_event(bytes: &[u8]) -> Option<String> {
 }
 
 pub fn list_midi_ports() -> Vec<String> {
-    if simulation_enabled() {
+    if simulation::enabled() {
         return vec!["Simulated MIDI Device".to_string()];
     }
     let Ok(midi_in) = MidiInput::new("nano-list") else {
@@ -127,7 +94,7 @@ pub fn connect_midi(port_index: u32) -> Result<String, String> {
         .ok_or_else(|| "Invalid port index".to_string())?
         .clone();
 
-    if !simulation_enabled() {
+    if !simulation::enabled() {
         let midi_in = MidiInput::new("nano").map_err(|e| e.to_string())?;
         let _ports = midi_in.ports();
         let _in_port = _ports
@@ -144,7 +111,7 @@ pub fn connect_midi(port_index: u32) -> Result<String, String> {
 }
 
 pub fn start_midi_event_stream(sender: EventSender) {
-    if simulation_enabled() {
+    if simulation::enabled() {
         start_simulated_stream(sender);
         return;
     }
@@ -200,10 +167,10 @@ fn start_simulated_stream(sender: EventSender) {
     let stop = Arc::new(AtomicBool::new(false));
     *SIM_STOP.lock().unwrap() = Some(stop.clone());
 
-    let loops = if simulation_infinite() {
+    let loops = if simulation::infinite() {
         u32::MAX
     } else {
-        simulation_loop_count()
+        simulation::loop_count()
     };
 
     thread::Builder::new()
