@@ -1,2 +1,2 @@
-pub mod midi;
-pub mod simple;
+pub mod bridge;
+pub mod init;

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:nano/src/rust/api/midi.dart';
+import 'package:nano/src/rust/api/bridge.dart';
 import 'midi_signal_screen.dart';
 
 class DeviceListScreen extends StatefulWidget {

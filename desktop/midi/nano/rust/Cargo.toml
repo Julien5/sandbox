@@ -8,9 +8,7 @@ crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
 flutter_rust_bridge = "=2.12.0"
-midir = "0.11.0"
-ndk-context = "0.1.1"
-log = "0.4"
+nano-backend = { version = "*", path = "../../nano-backend" }
 
 [target.'cfg(target_os = "android")'.dependencies]
 libc = "0.2"

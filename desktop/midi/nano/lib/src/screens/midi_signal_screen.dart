@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:nano/src/rust/api/midi.dart';
+import 'package:nano/src/rust/api/bridge.dart';
 
 class MidiSignalScreen extends StatefulWidget {
   final String portName;
