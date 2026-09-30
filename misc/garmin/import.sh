@@ -102,7 +102,8 @@ function remove-files-from-GPS() {
 	local GPSDIR="$1"
 	shift
 	# copy to tmp (just in case..)
-	cp -Rf "$GPSDIR" /tmp/
+	mkdir -p /tmp/gps-backup
+	cp -Rf "$GPSDIR" /tmp/gps-backup
 	find "$GPSDIR" -type f -name "*.gpx" -print -delete 
 }
 
@@ -111,6 +112,15 @@ function main() {
 	# return
 	local GPSDIR=/media/julien/GARMIN/Garmin/GPX
 	local TRACKSDIR=$HOME/tracks
+	if [ ! -z "$1" ]; then
+		if [ -d "$1" ]; then
+			GPSDIR=$(realpath $1)
+			shift
+		fi
+	fi
+	echo "GPSDIR=$GPSDIR"
+	echo "TRACKSDIR=$TRACKSDIR"
+	#return
 	import-from-gps "${GPSDIR}" "${TRACKSDIR}"
 	remove-files-from-GPS ${GPSDIR}
 	local HDIR=$(createH)
