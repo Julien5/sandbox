@@ -1,14 +1,14 @@
 use rtrb::Producer;
 use std::{
     sync::{
-        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
     },
     thread,
     time::Duration,
 };
 
-use crate::event::{AudioEvent, ErrorSender, EventSender, MidiEvent, Status};
+use crate::event::{ErrorSender, EventSender, MidiEvent, Status};
 
 pub fn infinite(looop: &str) -> bool {
     matches!(looop, "infinity")
@@ -27,7 +27,7 @@ static SIM_STOP: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 
 pub fn start_stream(
     spec: &str,
-    mut producer: Producer<AudioEvent>,
+    mut producer: Producer<MidiEvent>,
     sender: EventSender,
     _error_sender: ErrorSender,
 ) -> thread::JoinHandle<()> {
@@ -52,10 +52,7 @@ pub fn start_stream(
                         return;
                     }
                     if let Some(event) = MidiEvent::from_note_status(note, Status::NoteOn, 0x40) {
-                        let _ = producer.push(AudioEvent::NoteOn {
-                            note: event.note,
-                            velocity: event.velocity,
-                        });
+                        let _ = producer.push(event.clone());
                         sender(event);
                     }
                     thread::sleep(Duration::from_millis(250));
@@ -65,7 +62,7 @@ pub fn start_stream(
                     }
 
                     if let Some(event) = MidiEvent::from_note_status(note, Status::NoteOff, 0) {
-                        let _ = producer.push(AudioEvent::NoteOff { note: event.note });
+                        let _ = producer.push(event.clone());
                         sender(event);
                     }
                     thread::sleep(Duration::from_millis(30));

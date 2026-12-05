@@ -8,7 +8,7 @@ use std::time::Duration;
 mod filter;
 mod midi_simulation;
 
-use crate::event::{self, AudioEvent, MidiEvent};
+use crate::event::{self, MidiEvent};
 use crate::simulation;
 
 #[derive(Clone)]
@@ -93,7 +93,7 @@ impl Midi {
 
     pub fn start_event_stream(
         &self,
-        producer: Producer<AudioEvent>,
+        producer: Producer<MidiEvent>,
         event_sender: event::EventSender,
         error_sender: event::ErrorSender,
     ) {
@@ -119,7 +119,7 @@ impl Midi {
     fn start_simulation_stream(
         &self,
         spec: &str,
-        producer: Producer<AudioEvent>,
+        producer: Producer<MidiEvent>,
         event_sender: event::EventSender,
         error_sender: event::ErrorSender,
     ) {
@@ -131,7 +131,7 @@ impl Midi {
     fn start_device_stream(
         &self,
         wanted_port: &MidiPort,
-        midi_audio_channel: Producer<AudioEvent>,
+        midi_audio_channel: Producer<MidiEvent>,
         event_sender: event::EventSender,
         error_sender: event::ErrorSender,
     ) {
@@ -184,7 +184,7 @@ impl Midi {
     }
 
     fn midi_input_closure(
-        mut midi_audio_channel: Producer<AudioEvent>,
+        mut midi_audio_channel: Producer<MidiEvent>,
         midi_frontend_channel: SyncSender<Vec<u8>>,
     ) -> impl FnMut(u64, &[u8], &mut ()) + Send + 'static {
         let mut last_note_msg: Vec<u8> = Vec::new();
@@ -215,15 +215,9 @@ impl Midi {
                         } else {
                             debug_assert!(false, "midi queue full, dropped message");
                         }
-                        let event = if status_nibble == 0x90 && msg[2] > 0 {
-                            AudioEvent::NoteOn {
-                                note: msg[1],
-                                velocity: msg[2],
-                            }
-                        } else {
-                            AudioEvent::NoteOff { note: msg[1] }
-                        };
-                        let _ = midi_audio_channel.push(event);
+                        if let Some(event) = MidiEvent::from_midi(&msg) {
+                            let _ = midi_audio_channel.push(event);
+                        }
                     }
                 }
 

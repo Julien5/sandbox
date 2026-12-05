@@ -11,19 +11,11 @@ pub enum Status {
     NoteOff,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AudioEvent {
-    NoteOn { note: u8, velocity: u8 },
-    NoteOff { note: u8 },
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MidiEvent {
     pub status: Status,
     pub velocity: u8,
-    pub confidence: f32,
     pub note: u8,
-    pub note_name: String,
     pub raw: Vec<u8>,
 }
 
@@ -42,17 +34,10 @@ impl MidiEvent {
             Status::NoteOff
         };
 
-        let note_idx = (note % 12) as usize;
-        let note_name = NOTE_NAMES[note_idx];
-        let octave = (note / 12) as i32 - 1;
-        let name = format!("{note_name}{octave}");
-
         Some(Self {
             status,
             velocity,
-            confidence: 1.0,
             note,
-            note_name: name,
             raw: bytes.to_vec(),
         })
     }
@@ -66,11 +51,13 @@ impl MidiEvent {
         Some(Self {
             status,
             velocity,
-            confidence: 1.0,
             note,
-            note_name: name.to_string(),
             raw: vec![status_byte, note, velocity as u8],
         })
+    }
+
+    pub fn is_note_on(&self) -> bool {
+        self.status == Status::NoteOn
     }
 }
 
@@ -99,6 +86,16 @@ fn note_name_to_midi(name: &str) -> Option<u8> {
         return None;
     }
     Some(note as u8)
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum FrontendEvents {
+    ChangeFrequency(f32),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FrontendEvent {
+    pub event: FrontendEvents,
 }
 
 pub type EventSender = Arc<dyn Fn(MidiEvent) + Send + Sync>;

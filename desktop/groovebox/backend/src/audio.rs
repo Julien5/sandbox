@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-use crate::event::AudioEvent;
+use crate::event::{FrontendEvent, FrontendEvents, MidiEvent};
 
 pub const DEFAULT_WAV_PATH: &str = "/tmp/output.wav";
 
@@ -57,10 +57,14 @@ impl AudioOutput {
         }
     }
 
-    pub fn start_stream(&self, events: Consumer<AudioEvent>) {
+    pub fn start_stream(
+        &self,
+        midi_events: Consumer<MidiEvent>,
+        frontend_events: Consumer<FrontendEvent>,
+    ) {
         match &self.source {
-            AudioPort::Simulation(path) => self.start_simulation_stream(path, events),
-            AudioPort::Device => self.start_device_stream(events),
+            AudioPort::Simulation(path) => self.start_simulation_stream(path, midi_events),
+            AudioPort::Device => self.start_device_stream(midi_events, frontend_events),
         }
     }
 
@@ -72,7 +76,7 @@ impl AudioOutput {
         }
     }
 
-    fn start_simulation_stream(&self, path: &str, mut events: Consumer<AudioEvent>) {
+    fn start_simulation_stream(&self, path: &str, mut events: Consumer<MidiEvent>) {
         let stop = Arc::new(AtomicBool::new(false));
         let stop_thread = stop.clone();
         let path = path.to_string();
@@ -100,7 +104,7 @@ impl AudioOutput {
                         break;
                     }
                     while let Ok(event) = events.pop() {
-                        apply_audio_event(&mut graph, event);
+                        apply_midi_event(&mut graph, event);
                     }
                     let value = graph.unit.get_mono();
                     let s16 = (value * i16::MAX as f32) as i16;
@@ -120,7 +124,11 @@ impl AudioOutput {
         });
     }
 
-    fn start_device_stream(&self, mut events: Consumer<AudioEvent>) {
+    fn start_device_stream(
+        &self,
+        mut midi_events: Consumer<MidiEvent>,
+        mut frontend_events: Consumer<FrontendEvent>,
+    ) {
         let host = cpal::default_host();
         let device = host.default_output_device().expect("no output device");
         let config = device.default_output_config().expect("no output config");
@@ -152,8 +160,11 @@ impl AudioOutput {
         let stream_result = device.build_output_stream(
             config,
             move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
-                while let Ok(event) = events.pop() {
-                    apply_audio_event(&mut graph, event);
+                while let Ok(event) = midi_events.pop() {
+                    apply_midi_event(&mut graph, event);
+                }
+                while let Ok(event) = frontend_events.pop() {
+                    apply_frontend_event(&mut graph, event);
                 }
                 let stop = stop_clone.load(Ordering::Relaxed);
                 let mut param = FrameParameters { stop, channels };
@@ -239,14 +250,20 @@ impl Graph {
     }
 }
 
-fn apply_audio_event(signal: &mut Box<Graph>, event: AudioEvent) {
-    match event {
-        AudioEvent::NoteOn { .. } => {
-            let f2 = signal.freq.value() + 64.0;
-            signal.freq.set_value(f2);
+fn apply_midi_event(signal: &mut Box<Graph>, event: MidiEvent) {
+    if event.is_note_on() {
+        let f2 = signal.freq.value() + 64.0;
+        signal.freq.set_value(f2);
+        signal.unit.reset();
+    }
+}
+
+fn apply_frontend_event(signal: &mut Box<Graph>, event: FrontendEvent) {
+    match event.event {
+        FrontendEvents::ChangeFrequency(f) => {
+            signal.freq.set_value(f);
             signal.unit.reset();
         }
-        AudioEvent::NoteOff { .. } => {}
     }
 }
 

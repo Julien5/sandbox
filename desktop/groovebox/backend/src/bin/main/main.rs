@@ -21,12 +21,15 @@ fn setup_log() {
         .try_init();
 }
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
-use backend::{backend::Backend, event::MidiEvent};
+use backend::{
+    backend::Backend,
+    event::{FrontendEvent, MidiEvent},
+};
 use clap::Parser;
 use crossterm::{
-    event::{self, Event, KeyCode, KeyEventKind, KeyModifiers},
+    event::{self, Event, KeyCode, KeyEventKind},
     terminal,
 };
 
@@ -52,27 +55,44 @@ impl Drop for RawMode {
     }
 }
 
-fn key_pressed(raw: &RawMode) -> bool {
+fn key_pressed(raw: &RawMode) -> Option<KeyCode> {
     if !raw.0 {
         std::thread::sleep(Duration::from_millis(100));
-        return false;
+        return None;
     }
     match event::poll(Duration::from_millis(100)) {
         Ok(true) => {
             if let Ok(Event::Key(key)) = event::read() {
                 if key.kind == KeyEventKind::Press {
-                    return key.code == KeyCode::Char('q')
-                        || (key.code == KeyCode::Char('c')
-                            && key.modifiers.contains(KeyModifiers::CONTROL));
+                    return Some(key.code);
                 }
             }
-            false
         }
         _ => {
             std::thread::sleep(Duration::from_millis(100));
-            false
         }
     }
+    None
+}
+
+fn char_to_freq(c: &char) -> f32 {
+    let mut table = BTreeMap::new();
+    for a in ['a', 's', 'd', 'f', 'g'] {
+        table.insert(a, 300.0 + 100.0 * (table.len() as f32));
+    }
+    *table.get(&c).unwrap_or(&200.0)
+}
+
+fn frontend_event_from_key(code: &KeyCode) -> Option<FrontendEvent> {
+    match code {
+        KeyCode::Char(c) => {
+            return Some(FrontendEvent {
+                event: backend::event::FrontendEvents::ChangeFrequency(char_to_freq(c)),
+            });
+        }
+        _ => {}
+    }
+    None
 }
 
 fn main() {
@@ -103,12 +123,22 @@ fn main() {
 
     backend.open(event_sender, error_sender);
     log::trace!("audio stream running (press q to quit)");
-
-    log::trace!("stream is started");
     let raw = RawMode::new();
     loop {
-        if backend.done() || key_pressed(&raw) {
+        if backend.done() {
             break;
+        }
+        if let Some(code) = key_pressed(&raw) {
+            if code == KeyCode::Char('q') {
+                break;
+            } else {
+                if let Some(e) = frontend_event_from_key(&code) {
+                    log::trace!("send event {:?}", e);
+                    backend.send_event(e);
+                } else {
+                    log::trace!("no event");
+                }
+            }
         }
     }
     drop(raw);
