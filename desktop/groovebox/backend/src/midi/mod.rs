@@ -131,8 +131,8 @@ impl Midi {
     fn start_device_stream(
         &self,
         wanted_port: &MidiPort,
-        producer: Producer<AudioEvent>,
-        _event_sender: event::EventSender,
+        midi_audio_channel: Producer<AudioEvent>,
+        event_sender: event::EventSender,
         error_sender: event::ErrorSender,
     ) {
         if wanted_port.name.is_empty() {
@@ -161,10 +161,13 @@ impl Midi {
         let in_port = in_port.unwrap();
 
         // High channel capacity to accommodate continuous streams without blocking
-        let (receiver, consumer) = sync_channel::<Vec<u8>>(4096);
+        let (midi_frontend_in, midi_frontend_out) = sync_channel::<Vec<u8>>(4096);
 
-        let midi_receive_thread = Self::midi_receive_closure(producer, receiver);
-        let send_to_frontend = spawn(Self::make_consumer_closure(consumer, _event_sender));
+        let midi_receive_thread = Self::midi_input_closure(midi_audio_channel, midi_frontend_in);
+        let send_to_frontend = spawn(Self::send_to_frontend_closure(
+            midi_frontend_out,
+            event_sender,
+        ));
 
         match midi_in.connect(&in_port, "nano", midi_receive_thread, ()) {
             Ok(conn) => {
@@ -180,13 +183,10 @@ impl Midi {
         }
     }
 
-    fn midi_receive_closure(
-        mut producer: Producer<AudioEvent>,
-        sender: SyncSender<Vec<u8>>,
+    fn midi_input_closure(
+        mut midi_audio_channel: Producer<AudioEvent>,
+        midi_frontend_channel: SyncSender<Vec<u8>>,
     ) -> impl FnMut(u64, &[u8], &mut ()) + Send + 'static {
-        let mut note_count = 0;
-        let mut total_bytes = 0;
-        let mut dropped_count = 0;
         let mut last_note_msg: Vec<u8> = Vec::new();
 
         move |_timestamp: u64, bytes: &[u8], _data: &mut ()| {
@@ -210,26 +210,10 @@ impl Midi {
                     let is_duplicate = msg == last_note_msg.as_slice();
 
                     if !is_duplicate {
-                        if sender.try_send(msg.to_vec()).is_ok() {
+                        if midi_frontend_channel.try_send(msg.to_vec()).is_ok() {
                             last_note_msg = msg.to_vec();
-                            note_count += 1;
-                            total_bytes += msg_len;
-
-                            if note_count % 1_000 == 0 {
-                                log::trace!(
-                                    "sent {} k-notes ({} KiB)",
-                                    note_count / 1000,
-                                    total_bytes / 1024
-                                );
-                            }
                         } else {
-                            dropped_count += 1;
-                            if dropped_count % 1_000 == 0 {
-                                log::warn!(
-                                    "midi queue full, dropped {} note messages",
-                                    dropped_count
-                                );
-                            }
+                            debug_assert!(false, "midi queue full, dropped message");
                         }
                         let event = if status_nibble == 0x90 && msg[2] > 0 {
                             AudioEvent::NoteOn {
@@ -239,7 +223,7 @@ impl Midi {
                         } else {
                             AudioEvent::NoteOff { note: msg[1] }
                         };
-                        let _ = producer.push(event);
+                        let _ = midi_audio_channel.push(event);
                     }
                 }
 
@@ -271,7 +255,7 @@ impl Midi {
         }
     }
 
-    fn make_consumer_closure(
+    fn send_to_frontend_closure(
         receiver: Receiver<Vec<u8>>,
         event_sender: event::EventSender,
     ) -> impl FnMut() {
