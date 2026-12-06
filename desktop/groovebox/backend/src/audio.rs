@@ -106,6 +106,7 @@ impl AudioOutput {
 
                 let freq = shared(300.0);
                 let mut graph = Box::new(Graph::new(spec.sample_rate as usize, freq));
+                graph.fill_sequencer();
                 let mut rendered: usize = 0;
                 let start = Instant::now();
                 loop {
@@ -170,6 +171,7 @@ impl AudioOutput {
         config.buffer_size = cpal::BufferSize::Fixed(BUFFER_FRAMES);
         let freq = shared(300.0);
         let mut graph = Box::new(Graph::new(sample_rate, freq));
+        graph.fill_sequencer();
         let stream_result = device.build_output_stream(
             config,
             move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
