@@ -1,6 +1,5 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
-use fundsp::prelude::*;
 use rtrb::Consumer;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -104,9 +103,7 @@ impl AudioOutput {
                     return;
                 };
 
-                let freq = shared(300.0);
-                let mut graph = Box::new(Graph::new(spec.sample_rate as usize, freq));
-                graph.fill_sequencer();
+                let mut graph = Box::new(Graph::new(spec.sample_rate as usize));
                 let mut rendered: usize = 0;
                 let start = Instant::now();
                 loop {
@@ -121,9 +118,10 @@ impl AudioOutput {
                     }
                     rendered += send_to_file(&mut writer, &mut graph);
                     let target = rendered as f64 / spec.sample_rate as f64; // seconds of wall clock
-                    let elapsed = start.elapsed().as_secs_f64();
-                    if target > elapsed {
-                        thread::sleep(Duration::from_secs_f64(target - elapsed));
+                    let current = start.elapsed().as_secs_f64();
+                    graph.fill_sequencer(current);
+                    if target > current {
+                        thread::sleep(Duration::from_secs_f64(target - current));
                     } //
                 }
 
@@ -160,8 +158,7 @@ impl AudioOutput {
 
         let stop = Arc::new(AtomicBool::new(false));
         let stop_clone = stop.clone();
-        let frames_written = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let frames_written_clone = frames_written.clone();
+        let mut samples_written = 0usize;
 
         let err_fn = move |err| {
             log::error!("cpal stream error: {}", err);
@@ -169,9 +166,7 @@ impl AudioOutput {
 
         let mut config: cpal::StreamConfig = config.into();
         config.buffer_size = cpal::BufferSize::Fixed(BUFFER_FRAMES);
-        let freq = shared(300.0);
-        let mut graph = Box::new(Graph::new(sample_rate, freq));
-        graph.fill_sequencer();
+        let mut graph = Box::new(Graph::new(sample_rate));
         let stream_result = device.build_output_stream(
             config,
             move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
@@ -184,8 +179,10 @@ impl AudioOutput {
                 while let Ok(event) = frontend_events.pop() {
                     graph.apply_frontend_event(event);
                 }
-                send_to_speakers(data, &channels, &mut graph);
-                frames_written_clone.fetch_add(data.len() / channels, Ordering::Relaxed);
+                samples_written += send_to_speakers(data, &channels, &mut graph);
+
+                let current_time = samples_written as f64 / sample_rate as f64;
+                graph.fill_sequencer(current_time);
             },
             err_fn,
             None,
@@ -232,7 +229,7 @@ fn send_to_speakers<T: SizedSample + FromSample<f64>>(
     output: &mut [T],
     channels: &usize,
     graph: &mut Graph,
-) {
+) -> usize {
     for frame in output.chunks_mut(*channels) {
         let sample = graph.get_stereo();
         let left: T = T::from_sample(sample.0 as f64);
@@ -242,6 +239,7 @@ fn send_to_speakers<T: SizedSample + FromSample<f64>>(
             *sample = if channel & 1 == 0 { left } else { right };
         }
     }
+    output.len() / channels
 }
 
 fn send_to_file<W>(writer: &mut hound::WavWriter<W>, graph: &mut Graph) -> usize
